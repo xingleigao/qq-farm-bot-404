@@ -177,6 +177,12 @@ function extractLoginInfo({ host, head, parsedHead, body, config = {} }) {
   if (gatewayHost && info.code && /^\d+(?:\.\d+){2,4}_\d{8}$/.test(clientVersion)) {
     info.clientVersion = clientVersion;
   }
+  if (gatewayHost && info.code && isUpgrade) {
+    try {
+      const url = new URL(parsed.target, `wss://${host}`);
+      info.serverUrl = `wss://${url.host}${url.pathname}`;
+    } catch {}
+  }
 
   const openId = params.get('openID') || params.get('openid') || '';
   if (openId) info.openId = openId;

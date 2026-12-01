@@ -171,7 +171,7 @@ function setSystemConfig(config: Partial<SystemConfig> | undefined): SystemConfi
         config.wxClientVersionUpdatedAt, Date.now(), 'wx',
     );
     const deviceInfo = {
-        os: String((srcDevice as any).os || DEFAULT_DEVICE_INFO.os).trim(),
+        os: String(config.deviceInfo?.os || config.os || (srcDevice as any).os || DEFAULT_DEVICE_INFO.os).trim(),
         clientVersion,
         sysSoftware: String((srcDevice as any).sysSoftware || DEFAULT_DEVICE_INFO.sysSoftware).trim(),
         network: String((srcDevice as any).network || DEFAULT_DEVICE_INFO.network).trim(),

@@ -24,6 +24,7 @@ const { mountDebugRoutes } = require('./debug-routes');
 const { mountUpdateRoutes } = require('./update-routes');
 const { mountWxLoginRoutes } = require('./wx-login-routes');
 const { mountQqLoginRoutes } = require('./qq-login-routes');
+const { mountCaptureRoutes } = require('./capture-routes');
 const { mountGiftCodeRoutes } = require('./giftcode-routes');
 const {
     setupSocketIO,
@@ -76,6 +77,7 @@ function startAdminServer(dataProvider: any): void {
     app.use('/game-config', express.static(getResourcePath('gameConfig')));
 
     // Mount route modules
+    mountCaptureRoutes(app, ctx);
     mountAuthRoutes(app, ctx);
     mountWxLoginRoutes(app, ctx);
     mountQqLoginRoutes(app, ctx);

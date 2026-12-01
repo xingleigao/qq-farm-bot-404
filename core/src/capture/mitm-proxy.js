@@ -371,10 +371,12 @@ function createMitmProxyManager(deps = {}) {
       const parsed = parseHttpHead(headBytes);
       const info = extractLoginInfo({ host, parsedHead: parsed, config });
       if (info.code || info.openId) {
-        sessionStore.addCode(session, { code: info.code, openId: info.openId, clientVersion: info.clientVersion });
+        sessionStore.addCode(session, { code: info.code, openId: info.openId, clientVersion: info.clientVersion, serverUrl: info.serverUrl });
         log('info', `已抓到登录 Code: 会话 ${session.id}`, {
           sessionId: session.id,
           host,
+          serverUrl: info.serverUrl || '',
+          clientVersion: info.clientVersion || '',
           codeLength: info.code.length,
           hasOpenId: !!info.openId,
         });
@@ -434,7 +436,7 @@ function createMitmProxyManager(deps = {}) {
     const isBypass = bypassHosts.includes(host);
     const info = extractLoginInfo({ host, head, config });
     if (!isBypass && (info.code || info.openId)) {
-      sessionStore.addCode(session, { code: info.code, openId: info.openId, clientVersion: info.clientVersion });
+      sessionStore.addCode(session, { code: info.code, openId: info.openId, clientVersion: info.clientVersion, serverUrl: info.serverUrl });
     }
 
     const upstream = net.connect({ host, port });

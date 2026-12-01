@@ -24,7 +24,7 @@ const QQ_QR_AUTO_REFRESH_MS = 100_000
 const wxLoginStore = useWxLoginStore()
 const toast = useToastStore()
 
-const activeTab = ref<'wx' | 'qq' | 'manual'>('manual')
+const activeTab = ref<'wx' | 'qq' | 'capture' | 'manual'>('manual')
 const loading = ref(false)
 const wxChecking = ref(false)
 const errorMessage = ref('')
@@ -37,6 +37,12 @@ const qqStatus = ref('点击获取二维码')
 const qqError = ref('')
 const qqLoading = ref(false)
 const qqQrCreatedAt = ref(0)
+const capturePlatform = ref<'qq' | 'wx'>('qq')
+const captureName = ref('')
+const captureFlow = ref<any>(null)
+const captureLoading = ref(false)
+const captureChecking = ref(false)
+const captureError = ref('')
 
 const form = reactive({
   name: '',
@@ -45,6 +51,72 @@ const form = reactive({
 })
 
 const { pause: stopWxCheck, resume: startWxCheck } = useIntervalFn(pollWxLogin, 2000, { immediate: false })
+
+const { pause: stopCaptureCheck, resume: startCaptureCheck } = useIntervalFn(async () => {
+  if (!props.show || document.hidden || activeTab.value !== 'capture' || !captureFlow.value || captureChecking.value || captureLoading.value)
+    return
+  captureChecking.value = true
+  try {
+    const flowId = captureFlow.value.id
+    const { data } = await api.get(`/api/capture/sessions/${flowId}`, { skipErrorToast: true } as any)
+    if (!props.show || activeTab.value !== 'capture' || captureFlow.value?.id !== flowId)
+      return
+    if (!data?.ok)
+      throw new Error(data?.error || '查询抓包状态失败')
+    captureFlow.value = data.data
+    if (data.data.codeCaptured) {
+      stopCaptureCheck()
+      captureLoading.value = true
+      const result = await api.post(`/api/capture/sessions/${data.data.id}/complete`, {}, { skipErrorToast: true } as any)
+      if (!props.show || activeTab.value !== 'capture' || captureFlow.value?.id !== flowId)
+        return
+      if (!result.data?.ok || !result.data.data?.code)
+        throw new Error(result.data?.error || '获取 Code 失败')
+      captureFlow.value = null
+      form.code = result.data.data.code
+      form.platform = result.data.data.platform
+      await addAccount({
+        ...(props.editData ? { id: props.editData.id } : {}),
+        name: captureName.value.trim() || props.editData?.name || `${form.platform === 'qq' ? 'QQ' : '微信'}账号${Date.now()}`,
+        code: form.code,
+        platform: form.platform,
+        loginType: 'capture',
+      })
+    }
+  }
+  catch (e: any) {
+    stopCaptureCheck()
+    captureError.value = e.response?.data?.error || e.message || '抓包失败'
+  }
+  finally { captureChecking.value = false; captureLoading.value = false }
+}, 1500, { immediate: false })
+
+async function stopCapture() {
+  stopCaptureCheck()
+  const id = captureFlow.value?.id
+  captureFlow.value = null
+  if (id) {
+    try { await api.delete(`/api/capture/sessions/${id}`, { skipErrorToast: true } as any) }
+    catch {}
+  }
+}
+
+async function startCapture() {
+  if (captureLoading.value)
+    return
+  captureLoading.value = true
+  captureError.value = ''
+  await stopCapture()
+  try {
+    const { data } = await api.post('/api/capture/sessions', { platform: capturePlatform.value }, { timeout: 30000, skipErrorToast: true } as any)
+    if (!data?.ok)
+      throw new Error(data?.error || '启动抓包失败')
+    captureFlow.value = data.data
+    startCaptureCheck()
+  }
+  catch (e: any) { captureError.value = e.response?.data?.error || e.message || '启动抓包失败' }
+  finally { captureLoading.value = false }
+}
 
 async function pollWxLogin(refreshExpired = true) {
   if (!props.show || document.hidden || activeTab.value !== 'wx' || wxLoginStore.isLoading || wxChecking.value)
@@ -278,6 +350,7 @@ const wxQrImageSrc = computed(() => {
 function close() {
   stopWxCheck()
   void cancelQqTask()
+  void stopCapture()
   wxLoginStore.resetState()
   emit('close')
 }
@@ -293,6 +366,7 @@ watch(() => props.show, (newVal) => {
       form.platform = props.editData.platform || 'qq'
       wxAccountName.value = props.editData.name || ''
       qqAccountName.value = props.editData.name || ''
+      captureName.value = props.editData.name || ''
     }
     else {
       activeTab.value = 'manual'
@@ -301,11 +375,13 @@ watch(() => props.show, (newVal) => {
       form.platform = 'qq'
       wxAccountName.value = ''
       qqAccountName.value = ''
+      captureName.value = ''
     }
   }
   else {
     stopWxCheck()
     void cancelQqTask()
+    void stopCapture()
     wxLoginStore.resetState()
   }
 })
@@ -315,6 +391,8 @@ watch(activeTab, (tab) => {
     loadWxQRCode()
   if (tab === 'qq' && !qqTaskId.value)
     void startQqLogin()
+  if (tab !== 'capture')
+    void stopCapture()
   if (tab !== 'qq')
     void cancelQqTask()
 })
@@ -352,6 +430,14 @@ useModalFocus(() => props.show, modalSurface, close)
           </button>
           <button
             class="flex-1 py-2 text-center text-sm font-medium transition-colors"
+            :class="activeTab === 'capture' ? 'border-b-2' : 'opacity-60'"
+            :style="{ color: activeTab === 'capture' ? 'var(--theme-primary)' : 'var(--theme-text)', borderColor: 'var(--theme-primary)' }"
+            @click="activeTab = 'capture'"
+          >
+            抓包登录
+          </button>
+          <button
+            class="flex-1 py-2 text-center text-sm font-medium transition-colors"
             :class="activeTab === 'manual' ? 'border-b-2' : 'opacity-60'"
             :style="{
               color: activeTab === 'manual' ? 'var(--theme-primary)' : 'var(--theme-text)',
@@ -372,6 +458,34 @@ useModalFocus(() => props.show, modalSurface, close)
           >
             微信扫码
           </button>
+        </div>
+
+        <div v-if="activeTab === 'capture'" class="space-y-4">
+          <BaseInput v-model="captureName" label="账号备注（可选）" placeholder="留空则使用默认账号名" />
+          <div class="flex gap-3 text-sm" :style="{ color: 'var(--theme-text)' }">
+            <label class="flex items-center gap-1"><input v-model="capturePlatform" type="radio" value="qq" :disabled="!!captureFlow"> QQ</label>
+            <label class="flex items-center gap-1"><input v-model="capturePlatform" type="radio" value="wx" :disabled="!!captureFlow"> 微信</label>
+          </div>
+          <BaseButton v-if="!captureFlow" variant="primary" :loading="captureLoading" @click="startCapture">开始抓取</BaseButton>
+          <div v-else class="space-y-3 text-sm" :style="{ color: 'var(--theme-text)' }">
+            <div>代理地址：{{ captureFlow.publicInfo.host || '请使用面板所在设备的局域网 IP' }}</div>
+            <div>代理端口：{{ captureFlow.publicInfo.mitmPort }}</div>
+            <a :href="captureFlow.publicInfo.certificateUrl" target="_blank" rel="noopener noreferrer" class="underline" :style="{ color: 'var(--theme-primary)' }">下载代理证书</a>
+            <div>{{ captureFlow.codeCaptured ? '已获取 Code' : '等待打开农场并获取 Code…' }}</div>
+            <BaseButton variant="outline" @click="stopCapture">停止抓取</BaseButton>
+          </div>
+          <details class="rounded-lg border border-gray-300 p-3 text-sm dark:border-gray-600">
+            <summary class="cursor-pointer font-medium">首次使用与证书安装</summary>
+            <ol class="mt-3 list-decimal pl-5 space-y-2">
+              <li>开始抓取后，在手机上打开证书链接并安装 CA 证书。</li>
+              <li>iPhone 在“设置 → 通用 → VPN 与设备管理”安装，再到“关于本机 → 证书信任设置”启用完全信任。</li>
+              <li>Android 在系统安全设置的“安装证书”或“凭据存储”中安装 CA 证书。</li>
+              <li>将手机 Wi-Fi 的手动代理设为上方地址与端口，重新打开目标 QQ 或微信农场。</li>
+              <li>抓取成功后自动保存服务器地址和对应平台的客户端版本，并添加账号。</li>
+              <li>完成后关闭手机 Wi-Fi 代理。再次添加账号前先切换到目标账号并关闭上一个农场。</li>
+            </ol>
+          </details>
+          <p v-if="captureError" class="text-sm text-red-600">{{ captureError }}</p>
         </div>
 
         <div v-if="activeTab === 'qq'" class="space-y-4">

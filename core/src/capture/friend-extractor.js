@@ -11,8 +11,8 @@
  * - gamepb.friendpb.FriendService.GetGameFriends→ GetAllReply 形态（分批）
  */
 
-const path = require('node:path');
 const protobuf = require('protobufjs');
+const { getResourcePath } = require('../config/runtime-paths');
 
 const FRIEND_SERVICE = 'gamepb.friendpb.FriendService';
 const COMPLETE_METHODS = new Set(['GetAll', 'SyncAll']);
@@ -25,10 +25,9 @@ const REPLY_TYPE_MAP = {
 };
 
 function getProtoPaths() {
-  // 返回 proto 文件绝对路径数组
   return [
-    path.join(__dirname, '../proto/game.proto'),
-    path.join(__dirname, '../proto/friendpb.proto'),
+    getResourcePath('proto', 'game.proto'),
+    getResourcePath('proto', 'friendpb.proto'),
   ];
 }
 
